@@ -1,0 +1,9 @@
+[project]
+name = "simulator"
+version = "0.1.0"
+description = "Add your description here"
+requires-python = ">=3.12"
+dependencies = [
+    "faker>=40.69.0",
+    "psycopg[binary]>=3.3.10",
+]

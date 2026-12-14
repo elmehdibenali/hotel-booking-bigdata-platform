@@ -1,0 +1,77 @@
+{
+  "title": "Monitoring temps reel",
+  "uid": "hotel-monitoring-temps-reel",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Reservations (insert/update) par minute",
+      "type": "timeseries",
+      "datasource": "Postgres Hotel",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "datasource": "Postgres Hotel",
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('minute', updated_at) AS \"time\", count(*) AS reservations FROM public.bookings WHERE $__timeFilter(updated_at) GROUP BY 1 ORDER BY 1",
+          "rawQuery": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Annulations recentes par minute",
+      "type": "timeseries",
+      "datasource": "Postgres Hotel",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "color": { "mode": "fixed", "fixedColor": "red" } }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": "Postgres Hotel",
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('minute', updated_at) AS \"time\", count(*) AS annulations FROM public.bookings WHERE status = 'cancelled' AND $__timeFilter(updated_at) GROUP BY 1 ORDER BY 1",
+          "rawQuery": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Derniere mise a jour",
+      "type": "stat",
+      "datasource": "Postgres Hotel",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "dateTimeAsIso" }, "overrides": [] },
+      "targets": [
+        {
+          "datasource": "Postgres Hotel",
+          "format": "table",
+          "rawSql": "SELECT max(updated_at) AS derniere_maj FROM public.bookings",
+          "rawQuery": true,
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Total evenements (15 min)",
+      "type": "stat",
+      "datasource": "Postgres Hotel",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 8 },
+      "targets": [
+        {
+          "datasource": "Postgres Hotel",
+          "format": "table",
+          "rawSql": "SELECT count(*) AS total_evenements FROM public.bookings WHERE updated_at > now() - interval '15 minutes'",
+          "rawQuery": true,
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "name": "hotel-postgres-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+    "database.hostname": "postgres",
+    "database.port": "5432",
+    "database.user": "hotel",
+    "database.password": "hotel",
+    "database.dbname": "hotel_db",
+    "plugin.name": "pgoutput",
+    "topic.prefix": "hotel",
+    "table.include.list": "public.bookings",
+    "slot.name": "hotel_slot",
+    "publication.autocreate.mode": "filtered",
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": "false",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "false",
+    "tombstones.on.delete": "false"
+  }
+}
