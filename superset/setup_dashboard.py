@@ -1,10 +1,12 @@
 """Cree (via l'API REST Superset) la connexion PostgreSQL (role 'analyst',
 lecture seule sur le schema analytics), 4 datasets SQL et 4 graphiques, puis
-le dashboard "Hotel Revenue Management", et exporte ce dashboard dans
+le dashboard "Hotel Revenue Management" (publie), et exporte ce dashboard dans
 superset/hotel_revenue_management_dashboard.zip pour le versionner.
 
 Script host (pas dans un conteneur) : utilise seulement la bibliotheque
 standard (urllib) pour eviter toute dependance Python supplementaire.
+
+Relancable : les datasets, graphiques et dashboard existants sont mis a jour.
 
 Usage :
     python3 superset/setup_dashboard.py
@@ -26,12 +28,28 @@ DB_URI = "postgresql://analyst:analyst_demo_pw@postgres:5432/hotel_db"
 
 DASHBOARD_TITLE = "Hotel Revenue Management"
 
+# Formats d'affichage (d3) par colonne. Sans eux, Superset abrege les grands
+# nombres (ex. un booking_id de l'historique s'afficherait "1G").
+COLUMN_FORMATS = {
+    "revenu": ",.2f",
+    "adr": ",.2f",
+    "taux_occupation_moyen": ".3f",
+    "taux_annulation_moyen": ".3f",
+    "probabilite_annulation": ".3f",
+    "nb_reservations": ",d",
+    "booking_id": "d",
+    "hotel_id": "d",
+    "prediction_annulation": "d",
+}
+
+# ROUND(x, n) n'existe que pour NUMERIC dans PostgreSQL, d'ou les conversions.
 DATASETS = [
     {
         "table_name": "kpi_revenue_adr_by_month",
         "sql": (
             "SELECT date_trunc('month', date) AS mois, "
-            "SUM(revenu) AS revenu, AVG(adr) AS adr "
+            "ROUND(SUM(revenu)::numeric, 2)::float8 AS revenu, "
+            "ROUND(AVG(adr)::numeric, 2)::float8 AS adr "
             "FROM analytics.kpi_daily GROUP BY 1 ORDER BY 1"
         ),
         "chart_name": "Revenu et ADR par mois",
@@ -40,7 +58,8 @@ DATASETS = [
     {
         "table_name": "kpi_occupation_by_hotel",
         "sql": (
-            "SELECT hotel_id, AVG(taux_occupation) AS taux_occupation_moyen "
+            "SELECT hotel_id, "
+            "ROUND(AVG(taux_occupation)::numeric, 3)::float8 AS taux_occupation_moyen "
             "FROM analytics.kpi_daily GROUP BY 1 ORDER BY 1"
         ),
         "chart_name": "Taux d'occupation par hotel",
@@ -49,7 +68,8 @@ DATASETS = [
     {
         "table_name": "kpi_cancellation_by_channel",
         "sql": (
-            "SELECT channel, AVG(taux_annulation) AS taux_annulation_moyen, "
+            "SELECT channel, "
+            "ROUND(AVG(taux_annulation)::numeric, 3)::float8 AS taux_annulation_moyen, "
             "SUM(nb_reservations) AS nb_reservations "
             "FROM analytics.kpi_daily GROUP BY 1 ORDER BY 2 DESC"
         ),
@@ -59,9 +79,10 @@ DATASETS = [
     {
         "table_name": "predictions_top_risk",
         "sql": (
-            "SELECT booking_id, probabilite_annulation, prediction_annulation, "
-            "model_version, scored_at FROM analytics.predictions "
-            "ORDER BY probabilite_annulation DESC LIMIT 20"
+            "SELECT booking_id, "
+            "ROUND(p.probabilite_annulation::numeric, 3)::float8 AS probabilite_annulation, "
+            "prediction_annulation, model_version, scored_at FROM analytics.predictions p "
+            "ORDER BY p.probabilite_annulation DESC LIMIT 20"
         ),
         "chart_name": "Reservations a risque (top 20)",
         "columns": ["booking_id", "probabilite_annulation", "prediction_annulation", "model_version", "scored_at"],
@@ -133,7 +154,11 @@ class SupersetClient:
         q = urllib.parse.quote(f"(filters:!((col:table_name,opr:eq,value:'{table_name}')))", safe="")
         status, resp = self._request("GET", f"/api/v1/dataset/?q={q}")
         if status == 200 and resp.get("count", 0) > 0:
-            return resp["result"][0]["id"]
+            dataset_id = resp["result"][0]["id"]
+            status, resp = self._request("PUT", f"/api/v1/dataset/{dataset_id}", {"sql": sql})
+            if status != 200:
+                raise RuntimeError(f"Mise a jour dataset {table_name} echouee ({status}): {resp}")
+            return dataset_id
 
         status, resp = self._request(
             "POST",
@@ -145,18 +170,34 @@ class SupersetClient:
         return resp["id"]
 
     def get_or_create_chart(self, dataset_id: int, slice_name: str, columns: list) -> int:
-        q = urllib.parse.quote(f"(filters:!((col:slice_name,opr:eq,value:'{slice_name}')))", safe="")
-        status, resp = self._request("GET", f"/api/v1/chart/?q={q}")
-        if status == 200 and resp.get("count", 0) > 0:
-            return resp["result"][0]["id"]
-
         params = {
             "datasource": f"{dataset_id}__table",
             "viz_type": "table",
             "query_mode": "raw",
             "columns": columns,
             "row_limit": 1000,
+            "column_config": {
+                c: {"d3NumberFormat": COLUMN_FORMATS[c]} for c in columns if c in COLUMN_FORMATS
+            },
         }
+
+        # En Rison (format des filtres), une apostrophe s'echappe avec "!".
+        rison_name = slice_name.replace("'", "!'")
+        q = urllib.parse.quote(f"(filters:!((col:slice_name,opr:eq,value:'{rison_name}')))", safe="")
+        status, resp = self._request("GET", f"/api/v1/chart/?q={q}")
+        if status == 200 and resp.get("count", 0) > 0:
+            chart_id = resp["result"][0]["id"]
+            # query_context (requete memorisee par l'UI) est remis a zero : il
+            # contiendrait sinon l'ancienne definition du graphique.
+            status, resp = self._request(
+                "PUT",
+                f"/api/v1/chart/{chart_id}",
+                {"params": json.dumps(params), "query_context": None},
+            )
+            if status != 200:
+                raise RuntimeError(f"Mise a jour chart {slice_name} echouee ({status}): {resp}")
+            return chart_id
+
         status, resp = self._request(
             "POST",
             "/api/v1/chart/",
@@ -195,6 +236,12 @@ class SupersetClient:
                 )
                 if status not in (200, 201):
                     print(f"  [avertissement] rattachement chart {chart_id} au dashboard : {status} {resp}")
+
+        status, resp = self._request(
+            "PUT", f"/api/v1/dashboard/{dashboard_id}", {"published": True}
+        )
+        if status != 200:
+            raise RuntimeError(f"Publication dashboard echouee ({status}): {resp}")
 
         return dashboard_id
 

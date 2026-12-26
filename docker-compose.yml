@@ -129,7 +129,8 @@ services:
       mlflow:
         condition: service_healthy
     environment:
-      PII_SALT: ${PII_SALT:-change-me-dev-salt}
+      PII_SALT: ${PII_SALT:-}
+      ALLOW_DEV_SALT: ${ALLOW_DEV_SALT:-}
       MLFLOW_TRACKING_URI: http://mlflow:5000
     volumes:
       - ./spark:/opt/bitnami/spark/apps

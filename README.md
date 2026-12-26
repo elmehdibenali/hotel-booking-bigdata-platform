@@ -44,6 +44,9 @@ hotel-booking-bigdata-platform/
 docker compose up -d
 ```
 
+> Le job Silver exige un sel secret dans `.env` : voir
+> [Sel de hachage PII](#sel-de-hachage-pii-obligatoire).
+
 Vérifier que les 4 conteneurs sont démarrés et en bonne santé :
 
 ```bash
@@ -221,9 +224,23 @@ MSYS_NO_PATHCONV=1 docker exec spark bash -c "
 "
 ```
 
-Le sel de hachage PII est configurable via la variable d'environnement
-`PII_SALT` (définie dans `docker-compose.yml`, défaut `change-me-dev-salt`
-en dev — à changer en production via un fichier `.env`).
+#### Sel de hachage PII (obligatoire)
+
+`silver.py` refuse de démarrer si `PII_SALT` n'est pas défini ou vaut
+l'ancienne valeur par défaut `change-me-dev-salt`. Avant le premier lancement :
+
+```bash
+cp .env.example .env
+openssl rand -hex 32        # copier le résultat dans PII_SALT, dans .env
+docker compose up -d spark  # recrée le conteneur avec le nouveau sel
+```
+
+Le fichier `.env` est ignoré par git : ne jamais le commiter. Changer le sel
+change tous les hashs ; Silver est entièrement recalculée à chaque exécution,
+donc relancer le pipeline suffit.
+
+Pour une démo sans secret, mettre `ALLOW_DEV_SALT=1` dans `.env` : le sel
+public est alors utilisé, avec un avertissement dans les logs.
 
 ### Format réel des messages Debezium (vérifié)
 
