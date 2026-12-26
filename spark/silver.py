@@ -3,7 +3,8 @@
 - Unifie Bronze batch (CSV historique) et Bronze CDC (JSON Debezium brut).
 - Pour le CDC : parse l'enveloppe Debezium, prend "after" pour les
   créations/mises à jour (op c/u) et "before" pour les suppressions (op d).
-- Déduplique par booking_id (ligne la plus récente selon updated_at),
+- Déduplique par booking_id (ligne la plus récente selon updated_at ; à
+  égalité une suppression l'emporte, puis l'offset Kafka le plus grand),
   exclut les réservations supprimées.
 - Masque la PII (guest_name/email/phone) par hash SHA-256 salé ; conserve
   seulement le domaine de l'email.
@@ -39,7 +40,6 @@ from pyspark.sql.functions import (
     date_add,
     from_json,
     lit,
-    monotonically_increasing_id,
     regexp_extract,
     row_number,
     sha2,
@@ -62,6 +62,30 @@ BRONZE_CDC_PATH = f"{LAKEHOUSE_ROOT}/bronze/bookings_cdc"
 SILVER_PATH = f"{LAKEHOUSE_ROOT}/silver/bookings"
 QUARANTINE_PATH = f"{LAKEHOUSE_ROOT}/quarantine/bookings"
 REPORT_PATH = f"{LAKEHOUSE_ROOT}/reports/silver_quality_report.json"
+
+# Valeur publique (visible dans le depot) : refusee hors mode demo.
+DEV_SALT = "change-me-dev-salt"
+
+# Le CSV historique n'a pas de booking_id : silver.py lui en attribue un dans une
+# plage reservee, au-dessus de tous les ids PostgreSQL (BIGSERIAL, petits).
+HISTORY_ID_OFFSET = 1_000_000_000
+
+# Tri sur toutes les colonnes du CSV : l'id ne depend ni du partitionnement
+# Spark ni de l'ordre de lecture (deux lignes a egalite sont identiques).
+HISTORY_ORDER_COLUMNS = [
+    "booking_date",
+    "check_in",
+    "check_out",
+    "hotel_id",
+    "guest_email",
+    "guest_name",
+    "guest_phone",
+    "room_type",
+    "channel",
+    "nb_guests",
+    "price_total",
+    "status",
+]
 
 ALLOWED_STATUSES = ["confirmed", "cancelled", "checked_in", "no_show"]
 
@@ -98,6 +122,24 @@ ENVELOPE_SCHEMA = StructType(
 )
 
 
+def get_pii_salt() -> str:
+    """Retourne PII_SALT, ou arrete le job si le sel est absent ou public.
+
+    ALLOW_DEV_SALT=1 (mode demo) autorise le sel de developpement.
+    """
+    salt = os.environ.get("PII_SALT", "")
+    if salt.strip() and salt != DEV_SALT:
+        return salt
+    if os.environ.get("ALLOW_DEV_SALT") == "1":
+        print("[AVERTISSEMENT] ALLOW_DEV_SALT=1 : sel de demo public, ne pas utiliser en production.")
+        return DEV_SALT
+    raise SystemExit(
+        "ERREUR : PII_SALT n'est pas defini ou vaut la valeur par defaut. "
+        "Definir un sel secret dans .env (voir .env.example), puis relancer "
+        "`docker compose up -d spark`. Pour une demo uniquement : ALLOW_DEV_SALT=1."
+    )
+
+
 def decode_price(value):
     """Décode price_total : nombre direct, ou NUMERIC Debezium en base64
     (valeur non scalée, scale=2 pour NUMERIC(10,2))."""
@@ -118,7 +160,8 @@ def decode_price(value):
 def build_cdc_unified(spark):
     cdc_bronze = spark.read.format("delta").load(BRONZE_CDC_PATH)
     parsed = cdc_bronze.select(
-        from_json(col("value"), ENVELOPE_SCHEMA).alias("parsed")
+        from_json(col("value"), ENVELOPE_SCHEMA).alias("parsed"),
+        col("offset").alias("kafka_offset"),
     ).filter(col("parsed").isNotNull())
 
     is_delete = col("parsed.op") == lit("d")
@@ -151,6 +194,7 @@ def build_cdc_unified(spark):
         field("status").alias("status"),
         to_timestamp(field("updated_at")).alias("updated_at"),
         is_delete.alias("is_deleted"),
+        col("kafka_offset"),
         lit("cdc_kafka").alias("_source"),
     )
     return cdc_unified
@@ -158,8 +202,11 @@ def build_cdc_unified(spark):
 
 def build_batch_unified(spark):
     batch_bronze = spark.read.format("delta").load(BRONZE_BATCH_PATH)
+    history_order = Window.orderBy(*HISTORY_ORDER_COLUMNS)
     batch_unified = batch_bronze.select(
-        (-(monotonically_increasing_id() + 1)).alias("booking_id"),
+        (row_number().over(history_order) + lit(HISTORY_ID_OFFSET))
+        .cast("long")
+        .alias("booking_id"),
         col("hotel_id"),
         col("guest_name"),
         col("guest_email"),
@@ -174,6 +221,7 @@ def build_batch_unified(spark):
         col("status"),
         col("booking_date").cast("timestamp").alias("updated_at"),
         lit(False).alias("is_deleted"),
+        lit(None).cast("long").alias("kafka_offset"),
         lit("csv_history").alias("_source"),
     )
     return batch_unified
@@ -248,13 +296,22 @@ def run_quality_checks(pdf):
 
 
 def main() -> None:
+    salt = get_pii_salt()  # avant Spark : echoue tout de suite si le sel manque
+
     spark = build_spark_session("silver")
 
     cdc_unified = build_cdc_unified(spark)
     batch_unified = build_batch_unified(spark)
     unioned = batch_unified.unionByName(cdc_unified)
 
-    window = Window.partitionBy("booking_id").orderBy(col("updated_at").desc())
+    # Un DELETE Debezium porte l'etat "before", donc le meme updated_at que la
+    # derniere version de la ligne : a egalite, la suppression doit gagner
+    # (droit a l'effacement), puis l'evenement Kafka le plus recent.
+    window = Window.partitionBy("booking_id").orderBy(
+        col("updated_at").desc(),
+        col("is_deleted").desc(),
+        col("kafka_offset").desc_nulls_last(),
+    )
     deduped = (
         unioned.withColumn("_rk", row_number().over(window))
         .filter(col("_rk") == 1)
@@ -262,10 +319,9 @@ def main() -> None:
     )
 
     active = deduped.filter(col("is_deleted") == False).drop(  # noqa: E712
-        "is_deleted"
+        "is_deleted", "kafka_offset"
     )
 
-    salt = os.environ.get("PII_SALT", "change-me-dev-salt")
     masked = mask_pii(active, salt)
 
     pdf = masked.toPandas()

@@ -51,7 +51,7 @@
         {
           "datasource": "Postgres Hotel",
           "format": "table",
-          "rawSql": "SELECT max(updated_at) AS derniere_maj FROM public.bookings",
+          "rawSql": "SELECT extract(epoch FROM max(updated_at)) * 1000 AS derniere_maj FROM public.bookings",
           "rawQuery": true,
           "refId": "A"
         }

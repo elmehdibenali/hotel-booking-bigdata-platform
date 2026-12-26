@@ -49,8 +49,8 @@ d'annulation.
 `spark/silver.py` remplace `guest_name`, `guest_email`, `guest_phone` par
 un hash SHA-256 salé (`guest_name_hash`, `guest_email_hash`,
 `guest_phone_hash`), le sel étant une variable d'environnement
-(`PII_SALT`, définie dans `docker-compose.yml`, à remplacer par un secret
-réel en production). Seul le **domaine** de l'email est conservé en clair
+(`PII_SALT`, lue depuis un fichier `.env` non versionné ; `silver.py` refuse
+de démarrer sans sel secret, sauf en mode démo `ALLOW_DEV_SALT=1`). Seul le **domaine** de l'email est conservé en clair
 (`guest_email_domain`), jugé non identifiant à lui seul. Au-delà de Bronze
 (qui conserve la donnée brute, nécessaire pour l'audit de la capture CDC),
 plus aucune couche ne contient de PII en clair.
@@ -99,8 +99,15 @@ Propagation dans le lakehouse :
    tel quel (trace d'audit — Bronze n'est volontairement jamais réécrit/
    purgé par le pipeline applicatif, seulement par une purge de rétention
    manuelle après 90 jours, voir ci-dessus).
-2. **Silver** : `spark/silver.py` exclut explicitement les lignes avec
-   `op = "d"` (`is_deleted`) du résultat final — donc, dès le prochain
+   Cette étape est faite par `spark/bronze_stream.py`, qui **ne fait pas
+   partie du DAG Airflow** : il doit tourner (en continu ou ponctuellement)
+   avant le recalcul de Silver, sinon la suppression n'est pas encore connue
+   du lakehouse.
+2. **Silver** : `spark/silver.py` ne garde que le dernier événement de chaque
+   `booking_id`. L'événement `op = "d"` porte le même `updated_at` que la
+   dernière version de la ligne : à égalité, la suppression l'emporte, puis
+   l'offset Kafka le plus grand. Les réservations dont le dernier événement
+   est une suppression (`is_deleted`) sont exclues — donc, dès le prochain
    recalcul de Silver, la réservation supprimée **disparaît** de
    `silver.bookings` et de tout ce qui en dérive (Gold, `analytics.*`,
    features ML, predictions).
@@ -110,6 +117,8 @@ Propagation dans le lakehouse :
    borné contractuellement (ce projet ne l'implémente pas, Bronze n'étant
    pas exposé aux utilisateurs finaux).
 
-En résumé : l'effacement dans la source se propage automatiquement par le
-flux CDC + le recalcul Silver/Gold, sans action manuelle supplémentaire
-dans le lakehouse — à l'exception de la purge différée de la trace Bronze.
+En résumé : l'effacement dans la source se propage par le flux CDC
+(`bronze_stream.py`) puis le recalcul Silver/Gold (DAG `hotel_pipeline`).
+Restent à traiter séparément : la purge différée de la trace Bronze, et celle
+des anciennes versions des tables Delta (historique « time travel »), qui
+conservent les lignes effacées jusqu'à un `VACUUM`.
