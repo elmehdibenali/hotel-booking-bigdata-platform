@@ -18,22 +18,26 @@ from datetime import datetime
 from airflow import DAG
 from airflow.operators.bash import BashOperator
 
+# Bibliotheques telechargees par Spark : Delta Lake, Kafka et le pilote PostgreSQL.
 PACKAGES = (
     "io.delta:delta-spark_2.12:3.2.0,"
     "org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3,"
     "org.postgresql:postgresql:42.7.4"
 )
 
+# Commande commune a toutes les taches ; seul le nom du script change.
 SPARK_SUBMIT_TEMPLATE = (
     "docker exec spark bash -c "
     "\"cd /opt/bitnami/spark/apps && spark-submit --packages {packages} {script}\""
 )
 
 
+# Construit la commande complete pour un script donne.
 def spark_submit_command(script: str) -> str:
     return SPARK_SUBMIT_TEMPLATE.format(packages=PACKAGES, script=script)
 
 
+# En cas d'echec, chaque tache est relancee une fois.
 default_args = {"retries": 1}
 
 with DAG(
@@ -45,6 +49,7 @@ with DAG(
     default_args=default_args,
     tags=["hotel", "lakehouse"],
 ) as dag:
+    # --- Les 7 taches : une par script Spark ---
     bronze_batch = BashOperator(
         task_id="bronze_batch", bash_command=spark_submit_command("bronze_batch.py")
     )
@@ -59,4 +64,5 @@ with DAG(
         task_id="export_gold", bash_command=spark_submit_command("export_gold.py")
     )
 
+    # --- Ordre d'execution : chaque tache attend le succes de la precedente ---
     bronze_batch >> silver >> gold_kpi >> features >> train_model >> score >> export_gold

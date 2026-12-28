@@ -1,4 +1,11 @@
+# Plateforme Big Data de reservations hotelieres : 9 services Docker.
+#
+# Flux : postgres -> debezium -> kafka -> spark (Bronze/Silver/Gold + ML/mlflow)
+#        -> postgres (schema analytics) -> superset ; grafana lit postgres en direct.
+# Lancement : docker compose up -d  (necessite un fichier .env, voir .env.example)
+
 services:
+  # --- Base source des reservations. wal_level=logical est requis par Debezium. ---
   postgres:
     image: postgres:16
     container_name: postgres
@@ -27,6 +34,8 @@ services:
       timeout: 5s
       retries: 10
 
+  # --- Bus d'evenements, en mode KRaft (sans ZooKeeper).
+  # INTERNAL = acces entre conteneurs, EXTERNAL = acces depuis le PC. ---
   kafka:
     image: apache/kafka:3.8.0
     container_name: kafka
@@ -53,6 +62,7 @@ services:
       timeout: 10s
       retries: 10
 
+  # --- CDC : lit le journal de PostgreSQL et publie chaque changement dans Kafka. ---
   debezium:
     image: quay.io/debezium/connect:2.7
     container_name: debezium
@@ -79,6 +89,7 @@ services:
       timeout: 10s
       retries: 10
 
+  # --- Interface web pour consulter les topics Kafka et le connecteur. ---
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui
@@ -94,6 +105,7 @@ services:
       KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: debezium
       KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://debezium:8083
 
+  # --- Suivi des entrainements et registre des modeles (SQLite + volume partage). ---
   mlflow:
     image: ghcr.io/mlflow/mlflow:v2.17.2
     container_name: mlflow
@@ -118,6 +130,8 @@ services:
       timeout: 10s
       retries: 15
 
+  # --- Execution des jobs. Le conteneur reste en attente (sleep infinity) et les
+  # scripts sont lances avec "docker exec". PII_SALT vient du fichier .env. ---
   spark:
     build:
       context: ./spark
@@ -141,6 +155,8 @@ services:
       - mlflow_data:/mlflow
     entrypoint: ["sleep", "infinity"]
 
+  # --- Orchestration du pipeline. root + socket Docker : permet de lancer les jobs
+  # dans le conteneur spark (acceptable en demo locale uniquement). ---
   airflow:
     build:
       context: ./airflow
@@ -168,6 +184,7 @@ services:
         rm -f /opt/airflow/airflow-webserver.pid /opt/airflow/airflow-webserver-monitor.pid
         exec airflow standalone
 
+  # --- Dashboard BI : au demarrage, prepare la base interne et le compte admin. ---
   superset:
     image: apache/superset:3.1.0
     container_name: superset
@@ -196,6 +213,7 @@ services:
       timeout: 10s
       retries: 20
 
+  # --- Monitoring temps reel : source et dashboard charges depuis grafana/. ---
   grafana:
     image: grafana/grafana:11.3.0
     container_name: grafana
@@ -213,6 +231,8 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning
       - grafana_data:/var/lib/grafana
 
+# Volumes nommes : les donnees survivent a l'arret et a la recreation des
+# conteneurs. "docker compose down -v" les efface.
 volumes:
   postgres_data:
   spark_ivy_cache:

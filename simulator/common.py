@@ -14,6 +14,7 @@ from datetime import date, timedelta
 
 from faker import Faker
 
+# --- Référentiel : hôtels, chambres, canaux de vente et statuts ---
 HOTEL_IDS = [1, 2, 3, 4, 5]
 
 ROOM_TYPES = ["single", "double", "suite", "family"]
@@ -66,15 +67,18 @@ def is_high_season(d: date) -> bool:
     return False
 
 
+# Effet saison sur le prix : +35 % en haute saison, -10 % sinon.
 def season_multiplier(d: date) -> float:
     return 1.35 if is_high_season(d) else 0.90
 
 
+# Prix d'une nuit = prix de base x saison x canal x bruit aléatoire.
 def price_per_night(room_type: str, check_in: date, channel: str, rng: random.Random) -> float:
     base = BASE_PRICE_PER_NIGHT[room_type]
     season = season_multiplier(check_in)
     channel_mult = CHANNEL_PRICE_MULTIPLIER[channel]
     noise = rng.gauss(1.0, 0.08)  # bruit aléatoire ~8%
+    # Le bruit est borné pour éviter des prix aberrants.
     noise = max(0.6, min(1.4, noise))
     return round(base * season * channel_mult * noise, 2)
 
@@ -91,6 +95,7 @@ def cancellation_probability(
       - prix total : plus cher => légèrement plus de risque.
       - durée du séjour : séjours longs plus souvent modifiés/annulés.
     """
+    # Biais du canal : positif = annule plus souvent, négatif = moins souvent.
     channel_bias = {
         "direct": -0.9,
         "telephone": -0.7,
@@ -99,6 +104,7 @@ def cancellation_probability(
         "expedia": 0.6,
     }[channel]
 
+    # Score linéaire : plus z est grand, plus l'annulation est probable.
     z = (
         -1.85
         + 0.010 * lead_time_days
@@ -106,9 +112,12 @@ def cancellation_probability(
         + 0.0007 * price_total
         + 0.025 * nb_nights
     )
+    # Fonction logistique : ramène le score entre 0 et 1.
     return 1.0 / (1.0 + math.exp(-z))
 
 
+# Une réservation : mêmes champs que public.bookings, sans booking_id
+# (attribué par PostgreSQL).
 @dataclass
 class Booking:
     hotel_id: int
@@ -126,6 +135,7 @@ class Booking:
     updated_at: object = field(default=None)
 
 
+# Tire une clé au hasard en respectant les poids du dictionnaire.
 def weighted_choice(rng: random.Random, weights: dict) -> str:
     keys = list(weights.keys())
     probs = list(weights.values())
@@ -134,10 +144,12 @@ def weighted_choice(rng: random.Random, weights: dict) -> str:
 
 def generate_booking(rng: random.Random, faker: Faker, today: date) -> Booking:
     """Génère une réservation réaliste dont booking_date <= today."""
+    # --- 1. Hôtel, type de chambre et canal ---
     hotel_id = rng.choice(HOTEL_IDS)
     room_type = rng.choice(ROOM_TYPES)
     channel = weighted_choice(rng, CHANNEL_WEIGHTS)
 
+    # --- 2. Dates : délai de réservation (365 jours max), arrivée, départ ---
     lead_time_days = int(abs(rng.gauss(25, 30)))
     lead_time_days = min(lead_time_days, 365)
 
@@ -147,14 +159,19 @@ def generate_booking(rng: random.Random, faker: Faker, today: date) -> Booking:
     nb_nights = max(1, int(abs(rng.gauss(3, 2))) + 1)
     check_out = check_in + timedelta(days=nb_nights)
 
+    # --- 3. Nombre de personnes et prix total ---
     nb_guests = rng.choices([1, 2, 3, 4], weights=[0.25, 0.45, 0.2, 0.1], k=1)[0]
 
     price_night = price_per_night(room_type, check_in, channel, rng)
     price_total = round(price_night * nb_nights, 2)
 
+    # --- 4. Tirage de l'annulation selon sa probabilité ---
     cancel_p = cancellation_probability(lead_time_days, channel, price_total, nb_nights)
     is_cancelled = rng.random() < cancel_p
 
+    # --- 5. Statut final ---
+    # Non annulée : no_show (rare), checked_in si l'arrivée est passée,
+    # sinon confirmed (séjour à venir).
     if is_cancelled:
         status = STATUS_CANCELLED
     elif rng.random() < NO_SHOW_RATE_AMONG_NON_CANCELLED:
@@ -164,6 +181,7 @@ def generate_booking(rng: random.Random, faker: Faker, today: date) -> Booking:
     else:
         status = STATUS_CONFIRMED
 
+    # --- 6. Réservation complète, avec un client fictif généré par Faker ---
     return Booking(
         hotel_id=hotel_id,
         guest_name=faker.name(),

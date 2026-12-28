@@ -27,6 +27,7 @@ from pyspark.sql.functions import (
 
 from spark_session import LAKEHOUSE_ROOT, build_spark_session
 
+# Table lue (Silver) et tables ecrites (Gold).
 SILVER_PATH = f"{LAKEHOUSE_ROOT}/silver/bookings"
 KPI_DAILY_PATH = f"{LAKEHOUSE_ROOT}/gold/kpi_daily"
 CUBE_BOOKINGS_PATH = f"{LAKEHOUSE_ROOT}/gold/cube_bookings"
@@ -40,6 +41,7 @@ CAPACITY_PER_HOTEL = {1: 100, 2: 100, 3: 100, 4: 100, 5: 100}
 def build_cube_bookings(silver_df):
     """Table denormalisee prete pour des requetes CUBE/ROLLUP."""
     return (
+        # Colonnes calculees : duree du sejour, annulation (0/1), dimensions de date.
         silver_df.withColumn("nights", datediff(col("check_out"), col("check_in")))
         .withColumn("is_cancelled", (col("status") == "cancelled").cast("int"))
         .withColumn("checkin_year", year(col("check_in")))
@@ -65,7 +67,9 @@ def build_cube_bookings(silver_df):
     )
 
 
+# Indicateurs par date d'arrivee, hotel et canal de vente.
 def build_kpi_daily(cube_df):
+    # Agregation : volumes, puis revenu et nuitees SANS les reservations annulees.
     grouped = cube_df.groupBy(
         col("check_in").alias("date"), "hotel_id", "channel"
     ).agg(
@@ -87,6 +91,10 @@ def build_kpi_daily(cube_df):
         cap_expr = cap_expr.when(col("hotel_id") == hotel_id, capacity)
     cap_expr = cap_expr.otherwise(DEFAULT_CAPACITY)
 
+    # Indicateurs hoteliers :
+    # taux_annulation = annulations / reservations
+    # adr (prix moyen par nuit vendue) = revenu / nuitees
+    # taux_occupation = nuitees / capacite de l'hotel
     kpi = (
         grouped.withColumn("capacite_hotel", cap_expr)
         .withColumn(
@@ -121,16 +129,20 @@ def build_kpi_daily(cube_df):
 def main() -> None:
     spark = build_spark_session("gold-kpi")
 
+    # --- 1. Lecture de Silver ---
     silver_df = spark.read.format("delta").load(SILVER_PATH)
 
+    # --- 2. Table detaillee cube_bookings (une ligne par reservation) ---
     cube_df = build_cube_bookings(silver_df)
     cube_df.write.format("delta").mode("overwrite").save(CUBE_BOOKINGS_PATH)
     print(f"cube_bookings ecrit dans {CUBE_BOOKINGS_PATH} : {cube_df.count()} lignes")
 
+    # --- 3. Table agregee kpi_daily ---
     kpi_df = build_kpi_daily(cube_df)
     kpi_df.write.format("delta").mode("overwrite").save(KPI_DAILY_PATH)
     print(f"kpi_daily ecrit dans {KPI_DAILY_PATH} : {kpi_df.count()} lignes")
 
+    # --- 4. Controles affiches dans les logs ---
     print("\nExemple kpi_daily (10 lignes) :")
     kpi_df.orderBy(col("date").desc()).show(10, truncate=False)
 

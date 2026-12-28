@@ -1,5 +1,9 @@
+# Connexion automatique de Grafana a PostgreSQL (source de donnees par defaut).
+
 apiVersion: 1
 
+# Role grafana_monitor : lecture seule, sans acces aux colonnes personnelles
+# (voir postgres/security.sql). Mot de passe de demo.
 datasources:
   - name: Postgres Hotel
     type: postgres

@@ -19,10 +19,12 @@ import urllib.parse
 import urllib.request
 from http.cookiejar import CookieJar
 
+# Acces a Superset (compte de la demo locale).
 BASE_URL = "http://localhost:8088"
 ADMIN_USER = "admin"
 ADMIN_PASSWORD = "admin_demo_pw"
 
+# Connexion a PostgreSQL avec le role "analyst" (lecture seule, sans PII).
 DB_NAME = "Postgres Analytics (analyst)"
 DB_URI = "postgresql://analyst:analyst_demo_pw@postgres:5432/hotel_db"
 
@@ -90,6 +92,8 @@ DATASETS = [
 ]
 
 
+# Petit client de l'API REST Superset. Les methodes get_or_create_* cherchent
+# d'abord l'objet par son nom et ne le creent que s'il n'existe pas.
 class SupersetClient:
     def __init__(self, base_url: str):
         self.base_url = base_url
@@ -98,6 +102,7 @@ class SupersetClient:
         self.access_token = None
         self.csrf_token = None
 
+    # Envoie une requete HTTP et retourne (code HTTP, reponse JSON).
     def _request(self, method: str, path: str, body=None, auth=True):
         url = f"{self.base_url}{path}"
         data = json.dumps(body).encode() if body is not None else None
@@ -119,6 +124,7 @@ class SupersetClient:
                 parsed = {"raw": raw.decode(errors="replace")}
             return exc.code, parsed
 
+    # Connexion : jeton d'acces, puis jeton CSRF exige pour les modifications.
     def login(self, username: str, password: str):
         status, resp = self._request(
             "POST",
@@ -135,6 +141,7 @@ class SupersetClient:
             raise RuntimeError(f"CSRF token echoue ({status}): {resp}")
         self.csrf_token = resp["result"]
 
+    # Connexion a la base de donnees.
     def get_or_create_database(self, name: str, uri: str) -> int:
         q = urllib.parse.quote(f"(filters:!((col:database_name,opr:eq,value:'{name}')))", safe="")
         status, resp = self._request("GET", f"/api/v1/database/?q={q}")
@@ -150,6 +157,7 @@ class SupersetClient:
             raise RuntimeError(f"Creation DB echouee ({status}): {resp}")
         return resp["id"]
 
+    # Dataset : requete SQL qui alimente un graphique.
     def get_or_create_dataset(self, database_id: int, table_name: str, sql: str) -> int:
         q = urllib.parse.quote(f"(filters:!((col:table_name,opr:eq,value:'{table_name}')))", safe="")
         status, resp = self._request("GET", f"/api/v1/dataset/?q={q}")
@@ -169,6 +177,7 @@ class SupersetClient:
             raise RuntimeError(f"Creation dataset {table_name} echouee ({status}): {resp}")
         return resp["id"]
 
+    # Graphique de type tableau, base sur un dataset.
     def get_or_create_chart(self, dataset_id: int, slice_name: str, columns: list) -> int:
         params = {
             "datasource": f"{dataset_id}__table",
@@ -213,6 +222,7 @@ class SupersetClient:
             raise RuntimeError(f"Creation chart {slice_name} echouee ({status}): {resp}")
         return resp["id"]
 
+    # Dashboard : cree, relie aux graphiques, puis publie.
     def get_or_create_dashboard(self, title: str, chart_ids: list) -> int:
         q = urllib.parse.quote(f"(filters:!((col:dashboard_title,opr:eq,value:'{title}')))", safe="")
         status, resp = self._request("GET", f"/api/v1/dashboard/?q={q}")
@@ -245,6 +255,7 @@ class SupersetClient:
 
         return dashboard_id
 
+    # Telecharge le dashboard au format ZIP, pour le versionner dans git.
     def export_dashboard(self, dashboard_id: int, output_path: str):
         url = f"{self.base_url}/api/v1/dashboard/export/?q=!({dashboard_id})"
         req = urllib.request.Request(url, method="GET")
@@ -256,14 +267,17 @@ class SupersetClient:
 
 
 def main() -> None:
+    # --- 1. Connexion a Superset ---
     client = SupersetClient(BASE_URL)
     print("Connexion a Superset...")
     client.login(ADMIN_USER, ADMIN_PASSWORD)
 
+    # --- 2. Connexion a la base PostgreSQL ---
     print(f"Creation/recuperation de la base '{DB_NAME}' (role analyst, lecture seule)...")
     database_id = client.get_or_create_database(DB_NAME, DB_URI)
     print(f"  database_id={database_id}")
 
+    # --- 3. Un dataset et un graphique par element de DATASETS ---
     chart_ids = []
     for ds in DATASETS:
         print(f"Dataset '{ds['table_name']}'...")
@@ -274,10 +288,12 @@ def main() -> None:
         print(f"  chart_id={chart_id}")
         chart_ids.append(chart_id)
 
+    # --- 4. Dashboard regroupant les 4 graphiques ---
     print(f"Dashboard '{DASHBOARD_TITLE}'...")
     dashboard_id = client.get_or_create_dashboard(DASHBOARD_TITLE, chart_ids)
     print(f"  dashboard_id={dashboard_id}")
 
+    # --- 5. Export ZIP ---
     output_path = "superset/hotel_revenue_management_dashboard.zip"
     print(f"Export vers {output_path}...")
     client.export_dashboard(dashboard_id, output_path)

@@ -15,6 +15,7 @@ from faker import Faker
 
 from common import Booking, generate_booking
 
+# Colonnes du CSV, dans l'ordre attendu par spark/bronze_batch.py.
 COLUMNS = [
     "hotel_id",
     "guest_name",
@@ -31,6 +32,7 @@ COLUMNS = [
 ]
 
 
+# Convertit une réservation en ligne CSV (dates au format AAAA-MM-JJ).
 def booking_to_row(b: Booking) -> list:
     return [
         b.hotel_id,
@@ -48,6 +50,7 @@ def booking_to_row(b: Booking) -> list:
     ]
 
 
+# Classe le délai de réservation par tranche, pour les statistiques affichées.
 def lead_time_bucket(booking: Booking) -> str:
     days = (booking.check_in - booking.booking_date).days
     if days <= 7:
@@ -60,29 +63,36 @@ def lead_time_bucket(booking: Booking) -> str:
 
 
 def main() -> None:
+    # Force l'UTF-8 pour afficher les accents sous Windows.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    # --- 1. Options de la ligne de commande ---
     parser = argparse.ArgumentParser(description="Génère l'historique de réservations.")
     parser.add_argument("--rows", type=int, default=100_000)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--output", type=str, default="../data/bookings_history.csv")
     args = parser.parse_args()
 
+    # --- 2. Générateurs aléatoires initialisés avec la graine (seed) ---
+    # Même graine et même jour = mêmes données (les dates partent d'aujourd'hui).
     rng = random.Random(args.seed)
     faker = Faker("fr_FR")
     faker.seed_instance(args.seed)
     today = date.today()
 
+    # --- 3. Génération des réservations en mémoire ---
     bookings: list[Booking] = []
     for _ in range(args.rows):
         bookings.append(generate_booking(rng, faker, today))
 
+    # --- 4. Écriture du fichier CSV ---
     with open(args.output, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(COLUMNS)
         for b in bookings:
             writer.writerow(booking_to_row(b))
 
+    # --- 5. Statistiques globales, pour vérifier que les données sont réalistes ---
     total = len(bookings)
     nb_cancelled = sum(1 for b in bookings if b.status == "cancelled")
     cancel_rate = nb_cancelled / total if total else 0.0
@@ -124,6 +134,7 @@ def main() -> None:
         if t:
             print(f"  {bucket:<8} : {c / t:.2%} ({c}/{t})")
 
+    # Aperçu du fichier : l'en-tête et les 5 premières lignes.
     print("\n5 premières lignes :")
     with open(args.output, "r", encoding="utf-8") as f:
         for i, line in enumerate(f):

@@ -1,4 +1,8 @@
 -- Table source pour la capture de changement de données (CDC) via Debezium.
+-- Execute automatiquement au premier demarrage de PostgreSQL (volume vide).
+--
+-- booking_id est genere par la base ; CHECK limite les statuts autorises ;
+-- updated_at sert a retrouver la derniere version d'une reservation.
 CREATE TABLE IF NOT EXISTS public.bookings (
     booking_id    BIGSERIAL PRIMARY KEY,
     hotel_id      INTEGER NOT NULL,

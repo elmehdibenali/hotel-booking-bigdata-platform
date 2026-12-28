@@ -21,6 +21,7 @@ from pyspark.sql.types import (
 
 from spark_session import DATA_ROOT, LAKEHOUSE_ROOT, build_spark_session
 
+# Fichier lu et table Delta écrite.
 CSV_PATH = f"{DATA_ROOT}/bookings_history.csv"
 TABLE_PATH = f"{LAKEHOUSE_ROOT}/bronze/bookings_batch"
 
@@ -48,14 +49,19 @@ SCHEMA = StructType(
 def main() -> None:
     spark = build_spark_session("bronze-batch")
 
+    # --- 1. Lecture du CSV avec le schéma imposé (pas de détection automatique) ---
     df = spark.read.csv(CSV_PATH, header=True, schema=SCHEMA)
 
+    # --- 2. Ajout des métadonnées techniques ---
+    # ingestion_ts : date de chargement ; source : origine de la ligne.
     bronze_df = df.withColumn("ingestion_ts", current_timestamp()).withColumn(
         "source", lit("csv_history")
     )
 
+    # --- 3. Écriture en Delta : "overwrite" remplace la table à chaque exécution ---
     bronze_df.write.format("delta").mode("overwrite").save(TABLE_PATH)
 
+    # --- 4. Contrôle affiché dans les logs ---
     print(f"Lignes écrites dans {TABLE_PATH} : {bronze_df.count()}")
     bronze_df.printSchema()
 

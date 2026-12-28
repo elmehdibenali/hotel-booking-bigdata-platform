@@ -12,10 +12,13 @@ CUBE_BOOKINGS_PATH = f"{LAKEHOUSE_ROOT}/gold/cube_bookings"
 def main() -> None:
     spark = build_spark_session("cube-demo")
 
+    # Charge la table Gold et la rend interrogeable en SQL sous le nom cube_bookings.
     cube_df = spark.read.format("delta").load(CUBE_BOOKINGS_PATH)
     cube_df.createOrReplaceTempView("cube_bookings")
 
     print("=" * 80)
+    # ROLLUP : sous-totaux hierarchiques (mois + hotel, puis mois, puis total).
+    # Dans le resultat, NULL signifie "toutes les valeurs" de la colonne.
     print("Exemple 1 : ROLLUP mois de sejour -> hotel (revenu et nb reservations)")
     print("=" * 80)
     spark.sql(
@@ -32,6 +35,7 @@ def main() -> None:
     ).show(20, truncate=False)
 
     print("=" * 80)
+    # CUBE : totaux pour toutes les combinaisons (hotel + canal, hotel, canal, total).
     print("Exemple 2 : CUBE hotel x canal (nb reservations, taux d'annulation)")
     print("=" * 80)
     spark.sql(
@@ -48,6 +52,7 @@ def main() -> None:
     ).show(40, truncate=False)
 
     print("=" * 80)
+    # Meme principe avec le canal et le type de chambre.
     print("Exemple 3 : CUBE canal x type de chambre (revenu moyen par reservation)")
     print("=" * 80)
     spark.sql(

@@ -1,5 +1,9 @@
+# Chargement automatique des dashboards Grafana depuis les fichiers JSON du projet.
+
 apiVersion: 1
 
+# Grafana relit le dossier "path" toutes les 10 secondes : une modification du
+# JSON apparait sans redemarrage.
 providers:
   - name: hotel-dashboards
     orgId: 1

@@ -57,6 +57,7 @@ from pyspark.sql.types import (
 
 from spark_session import LAKEHOUSE_ROOT, build_spark_session
 
+# Tables lues (Bronze), tables écrites (Silver, quarantaine) et rapport qualité.
 BRONZE_BATCH_PATH = f"{LAKEHOUSE_ROOT}/bronze/bookings_batch"
 BRONZE_CDC_PATH = f"{LAKEHOUSE_ROOT}/bronze/bookings_cdc"
 SILVER_PATH = f"{LAKEHOUSE_ROOT}/silver/bookings"
@@ -87,6 +88,7 @@ HISTORY_ORDER_COLUMNS = [
     "status",
 ]
 
+# Seuls statuts acceptés par le contrôle qualité.
 ALLOWED_STATUSES = ["confirmed", "cancelled", "checked_in", "no_show"]
 
 # Schéma d'une ligne "before"/"after" dans l'enveloppe Debezium (JSON sans
@@ -112,6 +114,8 @@ ROW_STRUCT = StructType(
     ]
 )
 
+# Enveloppe Debezium : état avant / après la modification, type d'opération
+# (c = création, u = mise à jour, d = suppression) et date de l'événement.
 ENVELOPE_SCHEMA = StructType(
     [
         StructField("before", ROW_STRUCT, True),
@@ -157,8 +161,10 @@ def decode_price(value):
         return None
 
 
+# Source 1 : événements CDC de PostgreSQL, convertis en colonnes classiques.
 def build_cdc_unified(spark):
     cdc_bronze = spark.read.format("delta").load(BRONZE_CDC_PATH)
+    # Le message JSON brut est décodé selon ENVELOPE_SCHEMA.
     parsed = cdc_bronze.select(
         from_json(col("value"), ENVELOPE_SCHEMA).alias("parsed"),
         col("offset").alias("kafka_offset"),
@@ -166,6 +172,7 @@ def build_cdc_unified(spark):
 
     is_delete = col("parsed.op") == lit("d")
 
+    # Une suppression n'a pas d'état "after" : on lit alors "before".
     def field(name):
         return when(is_delete, col(f"parsed.before.{name}")).otherwise(
             col(f"parsed.after.{name}")
@@ -174,8 +181,10 @@ def build_cdc_unified(spark):
     from pyspark.sql.functions import udf
     from pyspark.sql.types import DoubleType
 
+    # UDF : permet d'appliquer la fonction Python decode_price à une colonne Spark.
     decode_price_udf = udf(decode_price, DoubleType())
 
+    # Debezium envoie les dates en nombre de jours depuis cette date.
     epoch = to_date(lit("1970-01-01"))
 
     cdc_unified = parsed.select(
@@ -200,6 +209,7 @@ def build_cdc_unified(spark):
     return cdc_unified
 
 
+# Source 2 : historique CSV, mis au même format que le CDC.
 def build_batch_unified(spark):
     batch_bronze = spark.read.format("delta").load(BRONZE_BATCH_PATH)
     history_order = Window.orderBy(*HISTORY_ORDER_COLUMNS)
@@ -227,6 +237,8 @@ def build_batch_unified(spark):
     return batch_unified
 
 
+# Pseudonymisation : les données personnelles sont remplacées par un hash
+# SHA-256 salé, et les colonnes en clair sont supprimées.
 def mask_pii(df, salt: str):
     return (
         df.withColumn("guest_name_hash", sha2(concat(col("guest_name"), lit(salt)), 256))
@@ -248,6 +260,8 @@ def run_quality_checks(pdf):
     # la dépendance au nom exact de l'expectation "pair" selon la version de GE).
     ge_df["_dates_valid"] = ge_df["check_out"] > ge_df["check_in"]
 
+    # Les 7 règles de qualité. "COMPLETE" renvoie l'index de toutes les lignes
+    # en erreur, nécessaire pour les mettre en quarantaine.
     rules = [
         ("booking_id_not_null", lambda: ge_df.expect_column_values_to_not_be_null(
             "booking_id", result_format="COMPLETE"
@@ -272,6 +286,7 @@ def run_quality_checks(pdf):
         )),
     ]
 
+    # Exécute chaque règle et retient les lignes qui ne la respectent pas.
     results = []
     invalid_idx_by_rule: dict = {}
     for rule_name, fn in rules:
@@ -282,10 +297,12 @@ def run_quality_checks(pdf):
             unexpected_idx = res.result.get("unexpected_index_list") or []
             invalid_idx_by_rule[rule_name] = set(unexpected_idx)
 
+    # Une ligne est invalide dès qu'elle échoue à au moins une règle.
     invalid_idx: set = set()
     for idx_set in invalid_idx_by_rule.values():
         invalid_idx |= idx_set
 
+    # Pour chaque ligne invalide, liste des règles non respectées.
     reasons = {}
     for idx in invalid_idx:
         failed_rules = [r for r, s in invalid_idx_by_rule.items() if idx in s]
@@ -300,10 +317,12 @@ def main() -> None:
 
     spark = build_spark_session("silver")
 
+    # --- 1. Lecture et réunion des deux sources Bronze ---
     cdc_unified = build_cdc_unified(spark)
     batch_unified = build_batch_unified(spark)
     unioned = batch_unified.unionByName(cdc_unified)
 
+    # --- 2. Déduplication : une seule ligne par booking_id ---
     # Un DELETE Debezium porte l'etat "before", donc le meme updated_at que la
     # derniere version de la ligne : a egalite, la suppression doit gagner
     # (droit a l'effacement), puis l'evenement Kafka le plus recent.
@@ -318,17 +337,21 @@ def main() -> None:
         .drop("_rk")
     )
 
+    # --- 3. Retrait des réservations supprimées ---
     active = deduped.filter(col("is_deleted") == False).drop(  # noqa: E712
         "is_deleted", "kafka_offset"
     )
 
+    # --- 4. Masquage des données personnelles ---
     masked = mask_pii(active, salt)
 
+    # --- 5. Contrôle qualité (Great Expectations, sur un DataFrame pandas) ---
     pdf = masked.toPandas()
     total_rows = len(pdf)
 
     valid_idx, invalid_idx, ge_results, reasons = run_quality_checks(pdf)
 
+    # --- 6. Séparation des lignes valides et invalides (avec le motif du rejet) ---
     valid_pdf = pdf.loc[valid_idx].drop(columns=["_dates_valid"], errors="ignore")
     invalid_pdf = pdf.loc[invalid_idx].drop(columns=["_dates_valid"], errors="ignore").copy()
     invalid_pdf["quarantine_reasons"] = [reasons.get(i, "") for i in invalid_idx]
@@ -336,11 +359,13 @@ def main() -> None:
     valid_df = spark.createDataFrame(valid_pdf) if len(valid_pdf) else None
     invalid_df = spark.createDataFrame(invalid_pdf) if len(invalid_pdf) else None
 
+    # --- 7. Écriture : valides -> Silver, invalides -> quarantaine ---
     if valid_df is not None:
         valid_df.write.format("delta").mode("overwrite").save(SILVER_PATH)
     if invalid_df is not None:
         invalid_df.write.format("delta").mode("overwrite").save(QUARANTINE_PATH)
 
+    # --- 8. Rapport qualité JSON : résumé par règle + résultats détaillés ---
     rule_summary = {}
     for item in ge_results:
         rule = item["rule"]
@@ -364,6 +389,7 @@ def main() -> None:
     with open(REPORT_PATH, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, default=str)
 
+    # --- 9. Bilan affiché dans les logs ---
     print(f"Lignes totales (après dédup, hors supprimées) : {total_rows}")
     print(f"Lignes valides -> Silver      : {len(valid_pdf)}")
     print(f"Lignes en quarantaine         : {len(invalid_pdf)}")

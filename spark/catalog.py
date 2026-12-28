@@ -11,6 +11,7 @@ import os
 
 from spark_session import LAKEHOUSE_ROOT, build_spark_session
 
+# Fichiers generes, dans le dossier governance/ du projet.
 OUTPUT_DIR = "/opt/bitnami/spark/governance"
 CATALOG_MD = os.path.join(OUTPUT_DIR, "catalog.md")
 CATALOG_JSON = os.path.join(OUTPUT_DIR, "catalog.json")
@@ -76,6 +77,7 @@ PII_COLUMNS = {
     "guest_phone": "PII en clair (Bronze uniquement) -> hachee en Silver (SHA-256 sale, sel=PII_SALT)",
 }
 
+# Description en clair de chaque colonne, reprise dans le catalogue.
 COLUMN_DESCRIPTIONS = {
     "booking_id": "Identifiant de la reservation (cle metier, PostgreSQL BIGSERIAL)",
     "hotel_id": "Identifiant de l'hotel (1 a 5)",
@@ -130,6 +132,7 @@ COLUMN_DESCRIPTIONS = {
 }
 
 
+# Retourne (est une PII ?, traitement applique, description) pour une colonne.
 def describe_column(name: str):
     is_pii = name in PII_COLUMNS
     treatment = PII_COLUMNS.get(name, "")
@@ -140,6 +143,7 @@ def describe_column(name: str):
 def main() -> None:
     spark = build_spark_session("catalog")
 
+    # --- 1. Lecture du schema reel de chaque table : une entree par colonne ---
     entries = []
     for table in TABLES:
         try:
@@ -164,11 +168,13 @@ def main() -> None:
                 }
             )
 
+    # --- 2. Ecriture du catalogue en JSON (lisible par un programme) ---
     os.makedirs(OUTPUT_DIR, exist_ok=True)
 
     with open(CATALOG_JSON, "w", encoding="utf-8") as f:
         json.dump(entries, f, indent=2, ensure_ascii=False)
 
+    # --- 3. Ecriture du meme catalogue en Markdown (lisible par un humain) ---
     lines = [
         "# Catalogue de donnees",
         "",
@@ -188,6 +194,7 @@ def main() -> None:
     with open(CATALOG_MD, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
+    # --- 4. Bilan affiche dans les logs ---
     print(f"Catalogue genere : {len(entries)} lignes (colonnes x tables)")
     print(f"  -> {CATALOG_MD}")
     print(f"  -> {CATALOG_JSON}")
