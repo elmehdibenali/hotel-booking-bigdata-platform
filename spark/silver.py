@@ -1,31 +1,4 @@
-"""Construction de la couche Silver à partir des deux sources Bronze.
-
-- Unifie Bronze batch (CSV historique) et Bronze CDC (JSON Debezium brut).
-- Pour le CDC : parse l'enveloppe Debezium, prend "after" pour les
-  créations/mises à jour (op c/u) et "before" pour les suppressions (op d).
-- Déduplique par booking_id (ligne la plus récente selon updated_at ; à
-  égalité une suppression l'emporte, puis l'offset Kafka le plus grand),
-  exclut les réservations supprimées.
-- Masque la PII (guest_name/email/phone) par hash SHA-256 salé ; conserve
-  seulement le domaine de l'email.
-- Valide la qualité avec Great Expectations AVANT l'écriture : les lignes
-  invalides vont en quarantaine, les valides en Silver. Un rapport JSON au
-  format Great Expectations (liste de ExpectationValidationResult) est
-  écrit dans lakehouse/reports.
-
-Note d'implémentation : Great Expectations est appliqué sur un DataFrame
-pandas (toPandas()), pas directement sur Spark, car l'API Spark de GE 0.18
-nécessite un contexte de données complet (Data Context) peu adapté à un
-script autonome. Le volume ici (dizaines/centaines de milliers de lignes)
-reste raisonnable pour un passage par pandas ; en production sur un très
-gros volume on validerait un échantillon ou on porterait les règles en
-expressions Spark natives (ce que ce script fait déjà en partie pour la
-règle de dates, convertie en colonne booléenne avant le passage à GE).
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 \
-        apps/silver.py
-"""
+"""Couche Silver : unifie, déduplique, masque les données personnelles et contrôle la qualité."""
 
 import base64
 import json
@@ -346,6 +319,7 @@ def main() -> None:
     masked = mask_pii(active, salt)
 
     # --- 5. Contrôle qualité (Great Expectations, sur un DataFrame pandas) ---
+    # pandas : l'API Spark de GE 0.18 exige un Data Context complet, trop lourd ici.
     pdf = masked.toPandas()
     total_rows = len(pdf)
 

@@ -1,4 +1,4 @@
-# Chargement automatique des dashboards Grafana depuis les fichiers JSON du projet.
+# Charge automatiquement les dashboards Grafana.
 
 apiVersion: 1
 

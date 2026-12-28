@@ -1,12 +1,4 @@
-"""Alimente PostgreSQL en continu pour simuler un flux de réservations réel.
-
-Usage:
-    uv run live_simulator.py --rate 2 --seed 42 --duration 30
-
-Connexion via variables d'environnement :
-    PGHOST (défaut localhost), PGPORT (défaut 5432), PGUSER (défaut hotel),
-    PGPASSWORD (défaut hotel), PGDATABASE (défaut hotel_db).
-"""
+"""Simule des réservations en temps réel dans PostgreSQL."""
 
 import argparse
 import os

@@ -1,4 +1,4 @@
-# Connexion automatique de Grafana a PostgreSQL (source de donnees par defaut).
+# Connecte automatiquement Grafana a PostgreSQL.
 
 apiVersion: 1
 

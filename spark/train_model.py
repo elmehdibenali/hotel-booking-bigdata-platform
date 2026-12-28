@@ -1,22 +1,4 @@
-"""Entrainement du modele de prediction d'annulation (Spark MLlib + MLflow).
-
-Deux modeles sont entraines sur lakehouse/gold/features_ml (lignes
-is_resolved=True uniquement) :
-  - une regression logistique (baseline) ;
-  - un RandomForestClassifier.
-
-Le decoupage train/test se fait par date de reservation (booking_date) :
-les 20% de reservations les plus recentes forment le jeu de test, pour
-simuler une evaluation "dans le futur" plutot qu'un split aleatoire qui
-melangerait les periodes.
-
-Chaque run est logge dans MLflow (parametres, metriques, modele Spark). Le
-meilleur des deux modeles (AUC ROC le plus eleve) est enregistre dans le
-Model Registry sous le nom "cancellation_model".
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0 train_model.py
-"""
+"""Machine learning : entraine deux modeles et enregistre le meilleur dans MLflow."""
 
 import os
 

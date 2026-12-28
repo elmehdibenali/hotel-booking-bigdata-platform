@@ -1,8 +1,4 @@
-"""Demo de requetes Spark SQL CUBE / ROLLUP sur lakehouse/gold/cube_bookings.
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0 cube_demo.py
-"""
+"""Exemples d'analyses multidimensionnelles (CUBE et ROLLUP) sur la couche Gold."""
 
 from spark_session import LAKEHOUSE_ROOT, build_spark_session
 

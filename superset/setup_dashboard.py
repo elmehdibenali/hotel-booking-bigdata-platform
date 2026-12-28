@@ -1,16 +1,4 @@
-"""Cree (via l'API REST Superset) la connexion PostgreSQL (role 'analyst',
-lecture seule sur le schema analytics), 4 datasets SQL et 4 graphiques, puis
-le dashboard "Hotel Revenue Management" (publie), et exporte ce dashboard dans
-superset/hotel_revenue_management_dashboard.zip pour le versionner.
-
-Script host (pas dans un conteneur) : utilise seulement la bibliotheque
-standard (urllib) pour eviter toute dependance Python supplementaire.
-
-Relancable : les datasets, graphiques et dashboard existants sont mis a jour.
-
-Usage :
-    python3 superset/setup_dashboard.py
-"""
+"""Cree, publie et exporte le dashboard Superset "Hotel Revenue Management"."""
 
 import json
 import sys

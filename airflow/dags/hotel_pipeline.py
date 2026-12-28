@@ -1,17 +1,4 @@
-"""DAG du pipeline lakehouse : bronze -> silver -> gold -> ML -> export SQL.
-
-Chaque tache delegue l'execution au conteneur "spark" deja demarre par
-docker-compose, via `docker exec` (le socket Docker hote est monte dans le
-conteneur airflow - voir docker-compose.yml). C'est volontairement simple
-(pas de DockerOperator/KubernetesPodOperator) : un seul conteneur Spark
-tourne deja en continu pour tout le projet (sleep infinity + spark-submit a
-la demande), donc "docker exec" reutilise exactement ce qui fonctionne deja
-manuellement et evite de dupliquer la configuration Spark/Delta/Ivy dans un
-operateur separe.
-
-Declenchement manuel par defaut (schedule=None) ; passer a "@daily" pour une
-execution quotidienne automatique.
-"""
+"""DAG Airflow : enchaine les 7 etapes du pipeline, de Bronze a l'export SQL."""
 
 from datetime import datetime
 

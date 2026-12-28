@@ -1,11 +1,4 @@
-"""Logique métier partagée entre generate_history.py et live_simulator.py.
-
-Règles de réalisme :
-- 5 hôtels, 4 types de chambre, 5 canaux de vente.
-- Prix par nuit dépendant du type de chambre, de la saison et d'un bruit aléatoire.
-- Probabilité d'annulation = fonction logistique du délai de réservation,
-  du canal, du prix total et de la durée du séjour.
-"""
+"""Règles communes aux simulateurs : prix, annulations et création d'une réservation."""
 
 import math
 import random

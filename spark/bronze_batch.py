@@ -1,13 +1,4 @@
-"""Bronze batch : ingestion brute, sans transformation, de l'historique CSV.
-
-Lit data/bookings_history.csv et écrit la table Delta
-lakehouse/bronze/bookings_batch, en ajoutant uniquement les métadonnées
-techniques ingestion_ts et source.
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0,org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.3 \
-        apps/bronze_batch.py
-"""
+"""Couche Bronze : charge l'historique CSV dans Delta, sans transformation."""
 
 from pyspark.sql.functions import current_timestamp, lit
 from pyspark.sql.types import (

@@ -1,18 +1,4 @@
-"""Couche Gold : KPI journaliers et cube de reservations.
-
-Choix de grain documente : les KPI sont calcules par date de SEJOUR (check_in),
-pas par date de reservation. Autrement dit, une reservation de 3 nuits qui
-arrive le 2026-06-01 contribue entierement (nuitees, revenu) a la date
-2026-06-01, et non repartie nuit par nuit sur tout le sejour. C'est une
-simplification documentee : un vrai calcul d'occupation journaliere
-necessiterait d'eclater chaque sejour nuit par nuit (une ligne par
-(date, hotel) occupee), ce qui n'est pas fait ici pour rester simple.
-Consequence : taux_occupation peut, ponctuellement, depasser 100% si une
-date concentre beaucoup de longs sejours qui arrivent ce jour-la.
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0 gold_kpi.py
-"""
+"""Couche Gold : calcule les KPI journaliers et la table detaillee des reservations."""
 
 from pyspark.sql.functions import (
     col,
@@ -68,6 +54,8 @@ def build_cube_bookings(silver_df):
 
 
 # Indicateurs par date d'arrivee, hotel et canal de vente.
+# Simplification : tout le sejour est compte a sa date d'arrivee, pas nuit par nuit ;
+# taux_occupation peut donc depasser 100 % certains jours.
 def build_kpi_daily(cube_df):
     # Agregation : volumes, puis revenu et nuitees SANS les reservations annulees.
     grouped = cube_df.groupBy(

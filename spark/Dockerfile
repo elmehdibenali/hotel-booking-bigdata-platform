@@ -1,5 +1,4 @@
-# Image du conteneur "spark" : Spark 3.5.3 + bibliotheques Python du projet.
-# Les scripts ne sont pas copies dans l'image, ils sont montes par docker-compose.yml.
+# Image Spark du projet, avec les bibliotheques Python necessaires.
 
 FROM bitnamilegacy/spark:3.5.3
 

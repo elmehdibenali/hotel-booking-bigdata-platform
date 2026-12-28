@@ -1,8 +1,4 @@
-"""Génère un historique de réservations réaliste au format CSV.
-
-Usage:
-    uv run generate_history.py --rows 100000 --seed 42 --output ../data/bookings_history.csv
-"""
+"""Génère l'historique de réservations fictives au format CSV."""
 
 import argparse
 import csv

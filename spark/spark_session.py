@@ -1,8 +1,4 @@
-"""Construction partagée de la SparkSession avec le support Delta Lake.
-
-Module importé par tous les jobs Spark du projet : il évite de répéter la même
-configuration dans chaque script et centralise les chemins des données.
-"""
+"""Crée la session Spark avec Delta Lake, partagée par tous les jobs."""
 
 from pyspark.sql import SparkSession
 

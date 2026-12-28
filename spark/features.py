@@ -1,20 +1,4 @@
-"""Table de features pour le modele de prediction d'annulation.
-
-Ne contient QUE des variables connues au moment de la reservation :
-lead_time_days, nights, price_per_night, price_total, channel, room_type,
-nb_guests, booking_month, booking_dow, checkin_month. "status" et
-"updated_at" ne sont jamais utilises comme feature (fuite de donnees) : ils
-servent uniquement a calculer le label "is_cancelled" et le flag
-"is_resolved", qui sont retires avant tout entrainement/scoring.
-
-is_resolved = False <=> status == 'confirmed' <=> sejour futur, issue pas
-encore connue : c'est exactement la population a scorer (voir score.py).
-is_resolved = True <=> status in (cancelled, checked_in, no_show) :
-reservation "terminee", label fiable pour l'entrainement (voir train_model.py).
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0 features.py
-"""
+"""Machine learning : prepare les variables du modele de prediction d'annulation."""
 
 from pyspark.sql.functions import col, datediff, dayofweek, month, when
 

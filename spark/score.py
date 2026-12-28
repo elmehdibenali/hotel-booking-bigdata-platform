@@ -1,13 +1,4 @@
-"""Score les reservations futures / non terminees avec le modele enregistre.
-
-Charge la derniere version de "cancellation_model" depuis le MLflow Model
-Registry, l'applique a lakehouse/gold/features_ml (lignes is_resolved=False,
-c'est-a-dire les reservations encore "confirmed", donc futures et dont
-l'issue n'est pas connue) et ecrit lakehouse/gold/predictions.
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0 score.py
-"""
+"""Machine learning : predit le risque d'annulation des reservations a venir."""
 
 import os
 

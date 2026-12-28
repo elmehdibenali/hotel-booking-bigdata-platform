@@ -1,4 +1,4 @@
-# Image du conteneur "airflow" : Airflow 2.10.3 + client Docker.
+# Image Airflow du projet, avec le client Docker.
 
 FROM apache/airflow:2.10.3-python3.12
 

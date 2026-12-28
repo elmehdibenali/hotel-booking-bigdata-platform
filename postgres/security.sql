@@ -1,13 +1,4 @@
--- Roles de securite pour le schema analytics (Gold expose en SQL).
---
--- admin   : plein acces sur analytics (c'est le role dont herite l'utilisateur
---           "hotel" utilise par export_gold.py pour (re)creer les tables).
--- analyst : lecture seule sur analytics UNIQUEMENT. Utilise par Superset
---           (Grafana utilise grafana_monitor). N'a AUCUN acces a public.bookings (PII en clair) : ni
---           GRANT explicite, ni heritage de privileges par defaut sur public.
---
--- Idempotent : peut etre rejoue sans erreur (sert aussi de script d'init pour
--- un volume Postgres neuf, voir docker-compose.yml).
+-- Cree les roles PostgreSQL et leurs droits d'acces (peut etre rejoue sans erreur).
 
 -- --- 1. Creation des roles, seulement s'ils n'existent pas ---
 -- Mots de passe de demo : a changer hors usage local.

@@ -1,8 +1,4 @@
-# Plateforme Big Data de reservations hotelieres : 9 services Docker.
-#
-# Flux : postgres -> debezium -> kafka -> spark (Bronze/Silver/Gold + ML/mlflow)
-#        -> postgres (schema analytics) -> superset ; grafana lit postgres en direct.
-# Lancement : docker compose up -d  (necessite un fichier .env, voir .env.example)
+# Lance les 9 services de la plateforme (necessite un fichier .env).
 
 services:
   # --- Base source des reservations. wal_level=logical est requis par Debezium. ---

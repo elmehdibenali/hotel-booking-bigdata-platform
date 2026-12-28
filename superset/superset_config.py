@@ -1,5 +1,4 @@
-"""Configuration Superset minimale pour la demo (backend SQLite inclus
-dans l'image, pas de dependances externes supplementaires)."""
+"""Configuration de Superset pour la demo."""
 
 import os
 

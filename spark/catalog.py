@@ -1,10 +1,4 @@
-"""Genere le catalogue de donnees (governance/catalog.md et catalog.json) a
-partir des schemas Delta REELS (pas d'une documentation ecrite a la main qui
-pourrait diverger du code).
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0 catalog.py
-"""
+"""Genere le catalogue de donnees a partir des schemas reels des tables Delta."""
 
 import json
 import os

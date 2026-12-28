@@ -1,13 +1,4 @@
-"""Exporte Gold vers PostgreSQL (schema analytics) via JDBC.
-
-Aucune table exportee ne contient de PII : kpi_daily est un agregat,
-predictions ne contient que booking_id/probabilite/prediction/metadonnees
-(voir spark/silver.py pour le hachage des colonnes PII en amont).
-
-Usage (dans le conteneur spark) :
-    spark-submit --packages io.delta:delta-spark_2.12:3.2.0,org.postgresql:postgresql:42.7.4 \
-        export_gold.py
-"""
+"""Exporte les KPI et les predictions vers PostgreSQL, pour Superset."""
 
 import os
 
